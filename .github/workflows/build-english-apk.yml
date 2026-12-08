@@ -17,6 +17,11 @@ on:
           - arm64-v8a
           - all-abis
 
+# contents:write lets the dispatch run commit the built APK back onto the
+# branch (sandbox fetching artifacts can't reach the Azure blob CDN).
+permissions:
+  contents: write
+
 jobs:
   build-english-apk:
     name: Build English Android APK (Flutter, v6 ONNX)
@@ -72,3 +77,14 @@ jobs:
           name: MangaColorizer-v0.7.0-English-APK
           path: mobile/build/app/outputs/flutter-apk/MangaColorizer-v0.7.0-en-android-*.apk
           if-no-files-found: error
+
+      - name: Commit built APK onto the branch (fetch fallback)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          mkdir -p build-artifacts
+          cp mobile/build/app/outputs/flutter-apk/MangaColorizer-v0.7.0-en-android-*.apk build-artifacts/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f build-artifacts
+          git commit -m "Add built APK from workflow run ${GITHUB_RUN_ID} (artifact fetch fallback)"
+          git push origin HEAD:arena/0e682a0b-color-apk

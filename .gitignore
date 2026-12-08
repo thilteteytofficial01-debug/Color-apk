@@ -57,3 +57,4 @@ packages/*/test/
 /google_drive/
 /source/
 /artifacts/
+/build-artifacts/
