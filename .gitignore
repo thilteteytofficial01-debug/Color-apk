@@ -1,0 +1,59 @@
+.dart_tool/
+build/
+*.iml
+.idea/
+*.log
+
+# 本地素材、权重、运行环境及临时产物不随社区源码分发
+models/
+out/
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+web/node_modules/
+web/.vite/
+.env
+.env.*
+!.env.example
+.playwright-cli/
+.workbuddy/
+.mimosa/
+.reasonix/
+
+# desktop shell
+src-tauri/target/
+src-tauri/binaries/*.exe
+src-tauri/gen/
+
+# flutter mobile
+mobile/build/
+mobile/.dart_tool/
+mobile/android/.gradle/
+**/flutter_export_environment.sh
+
+# superpowers 本地开发文档（spec/plan 仅评审与计划输入，不纳入仓库）
+docs/superpowers/
+
+# Android release signing — DO NOT COMMIT (private key + passwords)
+mobile/android/key.properties
+mobile/android/upload-keystore.jks
+mobile/android/*.jks
+mobile/android/*.keystore
+
+# Android/iOS release artifacts — large binaries, never commit (GitHub 100MB 上限)
+*.apk
+*.aab
+*.ipa
+
+# 内部文档 / 临时产物 / 测试（不入库）
+.zcode/
+.zcodeignore
+tmp/
+mobile/test/
+packages/*/test/
+
+# Arena session local working dirs (not part of the source handoff)
+/google_drive/
+/source/
+/artifacts/

@@ -1,0 +1,60 @@
+manga-colorizer
+Copyright 2026 manga-colorizer contributors
+
+This product includes software developed as part of the manga-colorizer project.
+
+Third-party components:
+
+* manga-light-colorizer ONNX model weights (models/, NOT distributed with this
+  repository) — CC BY-NC-SA 4.0, Copyright sharky172.
+  https://huggingface.co/sharky172/manga-light-colorizer
+  These weights are downloaded separately by end users and remain under their
+  own license. This repository's code is Apache 2.0 and does not include,
+  derive from, or distribute those weights.
+
+* deepghs anime_ch_{hair,skin,eye}_color reference-card taggers (optional,
+  NOT distributed with this repository) — MIT.
+  https://huggingface.co/deepghs/anime_ch_hair_color
+  https://huggingface.co/deepghs/anime_ch_skin_color
+  https://huggingface.co/deepghs/anime_ch_eye_color
+  The mobilenetv3_v0_dist ONNX weights are downloaded separately by end users
+  and remain under their own license.
+
+* Dart packages (pub.dev): args, http, image, lints, shelf — each under its
+  own permissive license (see pubspec.lock).
+
+* Python packages: fastapi, uvicorn, numpy, onnxruntime, opencv-python-headless,
+  pillow, python-multipart — each under its own license (MIT/BSD/Apache unless
+  noted in the package itself).
+
+* Android on-device fully-automatic colorization (mobile/) dependencies:
+
+  - flutter_onnxruntime (pub.dev) — MIT, Copyright (c) 2025 MASIC AI, per the
+    LICENSE shipped with the package.
+    https://pub.dev/packages/flutter_onnxruntime
+
+  - ONNX Runtime Android binaries pulled in by it
+    (com.microsoft.onnxruntime:onnxruntime-android) — MIT, Copyright Microsoft.
+    https://github.com/microsoft/onnxruntime
+    The AAR artifact bundles its own ThirdPartyNotices.txt inside, which applies
+    to the third-party components shipped within those binaries.
+
+  - image (pub.dev) — MIT per the LICENSE shipped with the package
+    (Copyright (c) 2013-2022 Brendan Duncan), with additional third-party
+    attributions in the package's LICENSE-other.md.
+    https://pub.dev/packages/image
+
+  - crypto (pub.dev) — BSD-3-Clause, Copyright 2015 the Dart project authors,
+    per the LICENSE shipped with the package.
+    https://pub.dev/packages/crypto
+
+  - MNN inference engine (git submodule mobile/android/app/src/main/cpp/
+    third_party/mnn, pinned to tag 3.6.1, built from source into the APK as
+    libMNN.so + libmnn_ffi.so) — Apache License 2.0, Copyright (c) 2018-present,
+    Alibaba Group. https://github.com/alibaba/MNN
+    Its LICENSE.txt ships with the submodule checkout; the compiled libraries
+    are linked (not modified) by this project.
+
+  - MNN desktop runtime (optional COLORIZER_BACKEND=mnn path in
+    tool/colorizer_service) — pymnn 3.6.1 built from source, same Apache
+    License 2.0 as above.
