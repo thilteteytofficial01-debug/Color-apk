@@ -1,6 +1,11 @@
 name: Build English Android APK (v6 ONNX)
 
 on:
+  # Push trigger: registers this workflow with GitHub Actions when it only
+  # exists on a non-default branch (workflow_dispatch alone 404s until the
+  # file is seen on the default branch). Scoped to this branch only.
+  push:
+    branches: [arena/0e682a0b-color-apk]
   workflow_dispatch:
     inputs:
       abi:
@@ -41,7 +46,8 @@ jobs:
         run: flutter pub get
 
       - name: Build English arm64-v8a APK
-        if: ${{ inputs.abi == 'arm64-v8a' }}
+        # != 'all-abis' so push-triggered runs (empty inputs) default to arm64-v8a
+        if: ${{ inputs.abi != 'all-abis' }}
         working-directory: mobile
         run: |
           flutter build apk --release --target-platform android-arm64
