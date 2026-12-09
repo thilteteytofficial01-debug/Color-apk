@@ -69,8 +69,10 @@ jobs:
           set -o pipefail
           flutter build apk --release --target-platform android-arm64 2>&1 | tee _build.log || rc=$?
           if [ "${rc:-0}" != "0" ]; then
-            echo "::error::flutter build failed (exit $rc) — compiler errors:"
-            grep -E "Error:|error:|Exception|FAILED|Because " _build.log | head -40 | sed 's/^/::error::build: /'
+            echo "::error::flutter build failed (exit $rc)"
+            grep -nE "Error:|error:|FAILURE:|What went wrong|Execution failed|Caused by:|Manifest merger|A problem occurred|Could not|Because " _build.log | tail -25 | sed 's/^/::error::build: /'
+            echo "::error::--- _build.log tail ---"
+            tail -20 _build.log | sed 's/^/::error::log: /'
             exit "$rc"
           fi
           cp build/app/outputs/flutter-apk/app-release.apk \
@@ -83,8 +85,10 @@ jobs:
           set -o pipefail
           flutter build apk --release --split-per-abi 2>&1 | tee _build.log || rc=$?
           if [ "${rc:-0}" != "0" ]; then
-            echo "::error::flutter build failed (exit $rc) — compiler errors:"
-            grep -E "Error:|error:|Exception|FAILED|Because " _build.log | head -40 | sed 's/^/::error::build: /'
+            echo "::error::flutter build failed (exit $rc)"
+            grep -nE "Error:|error:|FAILURE:|What went wrong|Execution failed|Caused by:|Manifest merger|A problem occurred|Could not|Because " _build.log | tail -25 | sed 's/^/::error::build: /'
+            echo "::error::--- _build.log tail ---"
+            tail -20 _build.log | sed 's/^/::error::log: /'
             exit "$rc"
           fi
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
