@@ -25,7 +25,9 @@ dependencies:
   image_picker: ^1.1.2
   # CBZ/ZIP 选档：SAF 的 content:// 由本包复制成真实缓存路径，供
   # cbz/zip_reader.dart 的 RandomAccessFile 随机读取（整包不进内存）。
-  file_picker: ^8.0.0
+  # 钉 ^11：^8 固定 compileSdk 34，会被 checkReleaseAarMetadata 打回
+  # （依赖要求 ≥36）；11 起 compileSdk 跟随 flutter.compileSdkVersion。
+  file_picker: ^11.0.0
   # ort_ffi.dart 直调 libonnxruntime.so C API 所需（malloc/Utf8 助手）。
   # 2.2.0 已是传递依赖，提为直接依赖不改变解析版本。
   ffi: ^2.2.0
