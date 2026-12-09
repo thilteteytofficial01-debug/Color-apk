@@ -662,7 +662,8 @@ class _AutoTabState extends State<AutoTab> {
   /// RandomAccessFile 才能 seek（zip_reader 的前提）。只读解析，不需模型。
   Future<void> _pickCbz() async {
     if (_busy || _cbzRunning || _refBusy) return;
-    final picked = await FilePicker.platform.pickFiles(type: FileType.any);
+    // file_picker v10+ 扁平化了 API：静态方法直调（v8 的 .platform 已移除）。
+    final picked = await FilePicker.pickFiles(type: FileType.any);
     if (picked == null || !mounted) return;
     final path = picked.files.isEmpty ? null : picked.files.single.path;
     if (path == null) {
