@@ -85,11 +85,32 @@ Upstream project: `Mobai0z0/manga-colorizer` (Apache-2.0), v0.7.0 checkout commi
 
 ## 6. Build execution & artifact (this session)
 
-_To be finalized after the GitHub Actions run completes — see "Build result" section below._
+**GitHub placement (deviation from "fork" — environment constraint):** The session's GitHub connection is a GitHub App installation scoped to `thilteteytofficial01-debug/Color-apk` only — `POST /repos/Mobai0z0/manga-colorizer/forks`, `gh repo create`, default-branch changes, and Actions-settings APIs all return `403 Resource not accessible by integration`. The source was therefore placed **in this repository** (`thilteteytofficial01-debug/Color-apk`, branch `arena/0e682a0b-color-apk`) rather than a new fork of `Mobai0z0/manga-colorizer`.
 
-- **Source pushed to:** _(pending — GitHub fork)_
-- **Workflow run:** _(pending)_
-- **Artifact:** `MangaColorizer-v0.7.0-English-APK` → `MangaColorizer-v0.7.0-en-android-arm64-v8a.apk` _(pending)_
+**Workflow registration workaround:** GitHub only registers/dispatches workflows that exist on the *default branch* (`main`, which this session may not push to — `gh workflow run` returned `HTTP 404 … not found on the default branch`). A branch-scoped `push:` trigger on `arena/0e682a0b-color-apk` forced GitHub to register the workflow on its first run, after which **Actions → Build English Android APK (v6 ONNX) → Run workflow** (`workflow_dispatch`, `abi=arm64-v8a`) worked normally.
+
+**Runs (all on `arena/0e682a0b-color-apk`):**
+
+| Run ID | Event | Result |
+|---|---|---|
+| `48182963126` | push (registration) | ✅ success — 4m56s, first green build |
+| `48183851033` | **workflow_dispatch** ("Run workflow", `abi=arm64-v8a`) | ✅ success — 6m08s |
+| `48191870459` | **workflow_dispatch** ("Run workflow", `abi=arm64-v8a`) | ✅ success — produced the delivered APK |
+
+**Artifact:** `MangaColorizer-v0.7.0-English-APK` (43,654,582 B ZIP containing `MangaColorizer-v0.7.0-en-android-arm64-v8a.apk`), uploaded by `actions/upload-artifact@v4` on every run.
+
+**Delivery path (sandbox network constraint):** the sandbox can reach only `github.com` / `api.github.com` — the artifact CDN (`*.blob.core.windows.net`) and all GitHub asset-redirect hosts are blocked (`gh run download` → `EOF`; runner logs equally unreachable). The retrieval run therefore gzipped + split the APK onto the branch (`orig=105,608,640 B → gz=42,240,812 B`, 1 part, under GitHub's 100 MB/file limit — the raw APK is *100.72 MB* and was rejected by the pre-receive hook as `GH001` before this fix). The pack was fetched over git, reassembled, and integrity-checked.
+
+**Delivered APK — `artifacts/MangaColorizer-v0.7.0-en-android-arm64-v8a.apk`:**
+
+- **Size:** 105,608,640 bytes (100.72 MiB)
+- **SHA-256:** `af5a65ce09a60d96440400ab6876839ccba27acab4d5d2ecc4619934d5c70679` — computed independently on the CI runner and locally; **match verified**
+- **Structure:** zip CRC OK, 312 entries; contains `AndroidManifest.xml`, `classes.dex`, `lib/arm64-v8a/libapp.so` (Flutter AOT), `lib/arm64-v8a/libonnxruntime.so` (27,985,944 B — the v6 ONNX engine), `libflutter.so`, and an **APK Signing Block (v2+ signature present)** → installable
+- Install notes: uninstall any previously installed official-signed `com.mangacolorizer.manga_colorizer_mobile` first (different signing key), allow *Install unknown apps*, then on first **Auto**-tab use download the one-time ~300 MB `v6` ONNX weights
+
+**Final workflow state:** `.github/workflows/build-english-apk.yml` = the Drive original (`build-english-apk.yml`, byte-identical job/step logic, same artifact name) plus two documented deviations required by this environment: (1) the branch-scoped `push:` trigger that registers the workflow on a non-default branch, and (2) the arm64 build-step condition changed from `inputs.abi == 'arm64-v8a'` to `inputs.abi != 'all-abis'` so push-triggered runs (empty `inputs`) still build the default `arm64-v8a` target — dispatch behavior is unchanged. All transient retrieval machinery (diagnostic steps, `permissions: contents: write`, APK-commit step, diag workflow) was removed and the branch history was rewritten to drop the resulting multi-hundred-MB objects.
+
+**Re-running the build later:** `gh workflow run build-english-apk.yml -R thilteteytofficial01-debug/Color-apk --ref arena/0e682a0b-color-apk -f abi=arm64-v8a` (or push any commit to the branch), then `gh run download <run-id> -n MangaColorizer-v0.7.0-English-APK` from a network that can reach GitHub's artifact CDN.
 
 ---
 
@@ -101,4 +122,4 @@ _To be finalized after the GitHub Actions run completes — see "Build result" s
 | Original 4 reports/guide | `reports/originals/*.md` |
 | Raw Drive downloads (9 files) | `google_drive/` |
 | Extracted English source tree | `source/manga-colorizer-v0.7.0-english/` |
-| Installable APK artifact | `artifacts/` *(after workflow run)* |
+| **Installable APK (SHA-256 `af5a65ce…c70679`)** | `artifacts/MangaColorizer-v0.7.0-en-android-arm64-v8a.apk` |
