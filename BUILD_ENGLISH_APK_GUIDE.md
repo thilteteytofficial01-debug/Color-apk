@@ -36,12 +36,12 @@ git push origin main
 2. In the left sidebar, click **Build English Android APK (v6 ONNX)**.
 3. Click **Run workflow** → keep `arm64-v8a` selected (for almost all modern Android phones) → click the green **Run workflow** button.
 4. Wait ~4–6 minutes for the green checkmark.
-5. Click the completed run → scroll to **Artifacts** → download **`MangaColorizer-v0.7.0-English-APK.zip`**.
-6. Unzip it to get **`MangaColorizer-v0.7.0-en-android-arm64-v8a.apk`**.
+5. Click the completed run → scroll to **Artifacts** → download **`MangaColorizer-v0.8.0-English-APK.zip`**.
+6. Unzip it to get **`MangaColorizer-v0.8.0-en-android-arm64-v8a.apk`**.
 
 ### Step 4: Install & Run on Android
 1. If you already installed the Chinese APK (`com.mangacolorizer.manga_colorizer_mobile`), **uninstall it first** (because the official release APK and your self-built APK use different signing keys).
-2. Copy/tap `MangaColorizer-v0.7.0-en-android-arm64-v8a.apk` on your phone and install it (allow **Install unknown apps** if prompted).
+2. Copy/tap `MangaColorizer-v0.8.0-en-android-arm64-v8a.apk` on your phone and install it (allow **Install unknown apps** if prompted).
 3. Open **Manga Colorizer** — every tab, button, setting, color scheme, and download prompt is now in English.
 4. Open the **Auto** tab and download the one-time `v6` ONNX model weights (~300 MB / 286 MiB, with automatic `huggingface.co` → `hf-mirror.com` fallback).
 
