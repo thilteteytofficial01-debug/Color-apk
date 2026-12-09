@@ -685,7 +685,7 @@ class _AutoTabState extends State<AutoTab> {
       final stem = cbzFileStem(path);
       final temp = await getTemporaryDirectory();
       final session = Directory(
-          '${temp.path}/cbz_$stem_${DateTime.now().millisecondsSinceEpoch}');
+          '${temp.path}/cbz_${stem}_${DateTime.now().millisecondsSinceEpoch}');
       await session.create(recursive: true);
       final old = _cbz;
       final total = archive.pages.length;

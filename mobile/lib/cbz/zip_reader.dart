@@ -5,13 +5,33 @@
 // 页面顺序＝自然序（natural sort）：page_2 在 page_10 之前，纯字典序会把
 // page_10 排到 page_2 前面——CBZ 页码必须按数字感知排序才「页码顺序正确」。
 // 只暴露图片条目（png/jpg/jpeg/webp/bmp/gif），跳过目录、隐藏文件与
-// __MACOSX 等杂物。CRC-32 用包内既有 crypto 依赖校验（损坏页由批量流程
-// 逐页兜底，不炸整包）。
+// __MACOSX 等杂物。CRC-32 用本文件自备的查表实现校验（package:crypto 只有
+// 哈希没有 CRC；损坏页由批量流程逐页兜底，不炸整包）。
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
+/// CRC-32（IEEE 802.3，ZIP/CD-ROM 同款多项式 0xEDB88320）——package:crypto
+/// 只有哈希没有 CRC，故自备 256 项查表法（每字节 1 次查表，5MB 页 <20ms）。
+final List<int> _crcTable = () {
+  final t = <int>[];
+  for (var i = 0; i < 256; i++) {
+    var c = i;
+    for (var k = 0; k < 8; k++) {
+      c = (c & 1) != 0 ? (c >> 1) ^ 0xEDB88320 : c >> 1;
+    }
+    t.add(c);
+  }
+  return t;
+}();
+
+int _crc32(List<int> data) {
+  var crc = 0xFFFFFFFF;
+  for (final b in data) {
+    crc = _crcTable[(crc ^ b) & 0xFF] ^ (crc >> 8);
+  }
+  return (crc ^ 0xFFFFFFFF) & 0xFFFFFFFF;
+}
 
 /// 归档内的一页图片（顺序＝自然序下标）。
 class CbzPage {
@@ -168,7 +188,7 @@ class CbzArchive {
     if (page.uncompressedSize != 0 && out.length != page.uncompressedSize) {
       throw FormatException('Size mismatch (corrupt): ${page.name}');
     }
-    if (page.crc32 != 0 && crc32(out) != page.crc32) {
+    if (page.crc32 != 0 && _crc32(out) != page.crc32) {
       throw FormatException('CRC mismatch (corrupt): ${page.name}');
     }
     return out;
