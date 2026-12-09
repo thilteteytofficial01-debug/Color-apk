@@ -2,6 +2,8 @@
 // 选图 → isolate 推理（进度条 + 取消）→ 预览/分享。推理本身在 AutoEngine（见
 // onnx/auto_service.dart），本视图只做编排：权重目录经 path_provider 解析，
 // 下载进度按 ~1% 节流重绘。由 screens/auto_screen.dart 承载为「全自动」目的地。
+// CBZ 批量同页编排：选档（cbz/zip_reader.dart，随机访问 + 自然页序）→ 逐页
+// 复用单图管线 → 结果落临时目录 → 导出 PNG / WebP / HTML（cbz/cbz_export.dart）。
 // 不写任何端侧性能承诺（真机耗时未测，属合并后真机验收清单，见 docs 已知限制）。
 //
 // v0.6.1 起参考图模式同步桌面（tool/colorizer_service/service.py
@@ -15,6 +17,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:manga_colorizer_core/manga_colorizer_core.dart'
@@ -27,6 +30,8 @@ import 'onnx/backend_api.dart';
 import 'onnx/color_tagger.dart';
 import 'onnx/serving_seams.dart' show resolveBackendChoice;
 import 'onnx/weights.dart';
+import 'cbz/cbz_export.dart';
+import 'cbz/zip_reader.dart';
 import 'image_cap.dart';
 import 'mem_info.dart';
 import 'png_encode.dart';
@@ -198,6 +203,21 @@ class _AutoTabState extends State<AutoTab> {
   String _scheme = kDefaultFinishScheme;
   String _status = 'Checking weights…';
 
+  // ---- CBZ 批量上色与导出状态 ----
+  // 归档句柄（cbz/zip_reader.dart，随机访问）；换档/销毁时 close。
+  CbzArchive? _cbz;
+  String _cbzLabel = ''; // 归档名（去扩展名，作导出文件名前缀）
+  String? _cbzSession; // 本批次临时结果目录（不入图库，见 _runCbz 注释）
+  int _cbzTotal = 0; // 图片页总数（自然序）
+  int _cbzDone = 0; // 已完成页数（失败页也推进，进度不卡）
+  double _cbzPagePct = 0; // 当前页内部进度 0~1（与 _cbzDone 合成总进度）
+  bool _cbzRunning = false;
+  bool _cbzCancel = false;
+  // (真实页码, 文件)：页码取自自然序下标，坏页跳过后编号仍与原档对齐。
+  final List<(int, File)> _cbzResults = <(int, File)>[];
+  Uint8List? _cbzPreviewPng; // 最近完成页的 PNG（批量过程实时预览）
+  CbzExportFormat _cbzFormat = CbzExportFormat.png;
+
   // ---- 参考图上色（桌面同款，需模型）状态 ----
   Uint8List? _refSrcRgb; // 原稿 RGB（迁移源）
   Uint8List? _refSrcGray; // 原稿灰度（模型输入 + L 来源）
@@ -234,6 +254,8 @@ class _AutoTabState extends State<AutoTab> {
   @override
   void dispose() {
     widget.controller.removeListener(_onSettingsSourceChanged);
+    // 归档句柄尽力关闭（dispose 不能 await；RandomAccessFile 关失败无害）。
+    unawaited(_cbz?.close());
     super.dispose();
   }
 
@@ -629,6 +651,236 @@ class _AutoTabState extends State<AutoTab> {
   }
 
   Future<void> _cancelRun() => widget.engine.shutdown();
+
+  // ---- CBZ 批量：选档 → 按自然页序整本上色 → 导出 PNG / WebP / HTML ----
+  // 归档读取在 cbz/zip_reader.dart（EOCD/中央目录 seek，整包不进内存）；
+  // 导出在 cbz/cbz_export.dart。批量结果只落临时目录、不入图库——批量
+  // 几十上百页会顶满图库软上限（kGallerySoftCap=300），分享/导出才是
+  // 批量场景的正解。
+
+  /// 选 .cbz/.zip。SAF 的 content:// 由 file_picker 复制成真实缓存路径后，
+  /// RandomAccessFile 才能 seek（zip_reader 的前提）。只读解析，不需模型。
+  Future<void> _pickCbz() async {
+    if (_busy || _cbzRunning || _refBusy) return;
+    final picked = await FilePicker.platform.pickFiles(type: FileType.any);
+    if (picked == null || !mounted) return;
+    final path = picked.files.isEmpty ? null : picked.files.single.path;
+    if (path == null) {
+      setState(() => _status = 'Could not read the selected file.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _status = 'Opening CBZ…';
+    });
+    CbzArchive? archive;
+    try {
+      archive = await CbzArchive.open(File(path));
+      if (archive.pages.isEmpty) {
+        setState(() =>
+            _status = 'No image pages found (PNG/JPG/WEBP/BMP/GIF only).');
+        return;
+      }
+      if (!mounted) return;
+      final stem = cbzFileStem(path);
+      final temp = await getTemporaryDirectory();
+      final session = Directory(
+          '${temp.path}/cbz_$stem_${DateTime.now().millisecondsSinceEpoch}');
+      await session.create(recursive: true);
+      final old = _cbz;
+      final total = archive.pages.length;
+      setState(() {
+        _cbz = archive;
+        _cbzLabel = stem;
+        _cbzSession = session.path;
+        _cbzTotal = total;
+        _cbzDone = 0;
+        _cbzPagePct = 0;
+        _cbzResults.clear();
+        _cbzPreviewPng = null;
+        _busy = false;
+        _status = 'Loaded $stem — $total pages (page order kept).';
+      });
+      archive = null; // 所有权已转给 state（下次换档或 dispose 时 close）
+      await old?.close();
+    } on Object catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _status = 'Failed to open CBZ: $e';
+        });
+      }
+      widget.logs.error('cbz', 'Open failed: $e');
+    } finally {
+      final orphan = archive;
+      if (orphan != null) unawaited(orphan.close());
+      // 成功路径已在 setState 里清 _busy；空页/中早返回在此兜底。
+      if (mounted && _busy) setState(() => _busy = false);
+    }
+  }
+
+  /// CBZ 批量上色：自然序逐页复用单图管线（capDecodeRgba → 灰度 isolate →
+  /// engine.colorize → PNG 落盘）。引擎整批只 ensureStarted 一次——空闲
+  /// 保留本就是为「连续多图不重载」设计（见 ResourceTier.idleRelease）。
+  Future<void> _runCbz() async {
+    final archive = _cbz;
+    final dir = _dir;
+    final session = _cbzSession;
+    if (archive == null ||
+        dir == null ||
+        session == null ||
+        _busy ||
+        _cbzRunning ||
+        _refBusy ||
+        _taggerDownloading) {
+      return;
+    }
+    if (!widget.controller.settings.disclaimerAccepted) {
+      setState(() => _status = 'Please accept the disclaimer first');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _cbzRunning = true;
+      _cbzCancel = false;
+      _cbzDone = 0;
+      _cbzPagePct = 0;
+      _cbzResults.clear();
+      _cbzPreviewPng = null;
+      _status = 'Loading model…';
+    });
+    widget.logs.info('cbz', 'Batch start: ${archive.pages.length} pages');
+    var failed = 0;
+    try {
+      final tier = await ResourceTier.detect();
+      final backend = resolveBackendChoice(
+          dir.path, widget.controller.settings.inferenceBackend);
+      await widget.engine.ensureStarted(dir.path,
+          intraThreads: tier.intraThreads,
+          useArena: tier.useArena,
+          idleRelease: tier.idleRelease,
+          backend: backend);
+      final total = archive.pages.length;
+      final pad = '$total'.length < 3 ? 3 : '$total'.length;
+      for (var i = 0; i < total; i++) {
+        if (_cbzCancel) break;
+        final pageNo = i + 1;
+        final name = archive.pages[i].name.split('/').last;
+        setState(() => _status = 'Colorizing page $pageNo/$total — $name');
+        // 整页（读档→解码→灰度→推理→编码→落盘）都在页级 try 内：单页
+        // 损坏只跳过该页、批处理继续，页码仍按原档序（缺页在导出里可见）。
+        try {
+          final bytes = await archive.readPage(archive.pages[i]);
+          final cap = await capDecodeRgba(bytes, maxSide: tier.maxPickSide);
+          final gray = await _decodeGray(cap.rgba);
+          final out = await widget.engine.colorize(gray, cap.width, cap.height,
+              scheme: _scheme,
+              lineClean: widget.controller.settings.lineClean,
+              onProgress: (p) {
+                if (!mounted) return;
+                setState(() {
+                  _cbzPagePct = p;
+                  _status =
+                      'Colorizing page $pageNo/$total — ${(p * 100).round()}%';
+                });
+              });
+          if (out == null) break; // 取消（engine 已 shutdown）
+          final png = await _encodePng(out, cap.width, cap.height);
+          final f = File(
+              '$session/${_cbzLabel}_page_${'$pageNo'.padLeft(pad, '0')}.png');
+          await f.writeAsBytes(png, flush: true);
+          _cbzResults.add((pageNo, f));
+          _cbzDone = pageNo;
+          if (mounted) {
+            setState(() {
+              _cbzPreviewPng = png;
+              _cbzPagePct = 0;
+              _status = 'Page $pageNo/$total done';
+            });
+          }
+        } on Object catch (e) {
+          // 单页坏档/解码失败：跳过并继续，页码仍按原档序（缺页可见）。
+          failed++;
+          _cbzDone = pageNo;
+          if (mounted) setState(() => _cbzPagePct = 0);
+          widget.logs.error('cbz', 'Page $pageNo failed: $e');
+        }
+      }
+      if (!mounted) return;
+      final done = _cbzResults.length;
+      setState(() {
+        _status = _cbzCancel
+            ? 'Canceled — $done page(s) ready to export.'
+            : failed > 0
+                ? 'Finished with errors — $done/$total pages ready.'
+                : 'All $total pages colored — choose an export format.';
+      });
+    } on Object catch (e) {
+      if (mounted) setState(() => _status = 'CBZ colorize failed: $e');
+      widget.logs.error('cbz', 'Batch failed: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _cbzRunning = false;
+          _cbzPagePct = 0;
+        });
+      }
+    }
+  }
+
+  /// 取消整批：置标志 + 停引擎（colorize 返回 null → 循环 break，与单图同款）。
+  void _cancelCbz() {
+    _cbzCancel = true;
+    unawaited(widget.engine.shutdown());
+    if (mounted) setState(() => _status = 'Canceling batch…');
+  }
+
+  /// 导出选中格式并调起系统分享：PNG 直传；WebP 逐页重编码（isolate）；
+  /// HTML 单文件阅读器（JPEG data-URI，带 Page i / N 页码）。
+  Future<void> _exportCbz() async {
+    final pages = List<(int, File)>.of(_cbzResults);
+    final session = _cbzSession;
+    if (pages.isEmpty || session == null || _busy) return;
+    final fmt = _cbzFormat;
+    setState(() {
+      _busy = true;
+      _status = 'Exporting ${exportFormatLabel(fmt)}…';
+    });
+    try {
+      final List<File> files;
+      if (fmt == CbzExportFormat.webp) {
+        files = await exportCbzWebp(pages: pages);
+      } else if (fmt == CbzExportFormat.html) {
+        files = [
+          await exportCbzHtml(
+            pages: pages,
+            archiveTotal: _cbzTotal,
+            title: _cbzLabel,
+            outDir: session,
+          ),
+        ];
+      } else {
+        files = [for (final (_, f) in pages) f];
+      }
+      widget.logs
+          .info('cbz', 'Export ${exportFormatLabel(fmt)}: ${files.length} file(s)');
+      await Share.shareXFiles(
+        [for (final f in files) XFile(f.path)],
+        text:
+            'Manga Colorizer — $_cbzLabel (${exportFormatLabel(fmt)}, ${files.length} file(s))',
+      );
+      if (mounted) {
+        setState(() =>
+            _status = 'Shared ${files.length} file(s) — ${exportFormatLabel(fmt)}.');
+      }
+    } on Object catch (e) {
+      if (mounted) setState(() => _status = 'Export failed: $e');
+      widget.logs.error('cbz', 'Export failed: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   /// 切换色彩方案：本页即时生效并经全局控制器落盘（同 settings.json 单一真源）。
   void _applyScheme(String id) {
@@ -1086,6 +1338,93 @@ class _AutoTabState extends State<AutoTab> {
         ],
         onChanged: _busy ? null : (v) => v == null ? null : _applyScheme(v),
       ),
+      const SizedBox(height: 10),
+      // ---- CBZ 批量：选档 → 整本按页序上色 → 导出（页序＝自然序）----
+      Row(
+        children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: (_busy || _cbzRunning || _refBusy) ? null : _pickCbz,
+              icon: const Icon(Icons.library_add_outlined),
+              label: Text(_cbz == null ? 'Load CBZ' : 'CBZ · $_cbzTotal pages'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: FilledButton.tonalIcon(
+              onPressed: (_busy ||
+                      _cbzRunning ||
+                      _refBusy ||
+                      _cbz == null ||
+                      !widget.controller.settings.disclaimerAccepted)
+                  ? null
+                  : _runCbz,
+              icon: const Icon(Icons.auto_stories_outlined),
+              label: const Text('Colorize CBZ'),
+            ),
+          ),
+          if (_cbzRunning)
+            IconButton(
+              onPressed: _cancelCbz,
+              icon: const Icon(Icons.stop_circle_outlined),
+              tooltip: 'Cancel batch',
+            ),
+        ],
+      ),
+      if (_cbzRunning) ...[
+        const SizedBox(height: 8),
+        LinearProgressIndicator(
+          value: _cbzTotal == 0 ? null : (_cbzDone + _cbzPagePct) / _cbzTotal,
+        ),
+      ],
+      if (_cbzPreviewPng != null) ...[
+        const SizedBox(height: 8),
+        Text('Last colored page — $_cbzDone/$_cbzTotal',
+            style: Theme.of(context).textTheme.labelSmall),
+        const SizedBox(height: 4),
+        Image.memory(_cbzPreviewPng!,
+            fit: BoxFit.contain, cacheWidth: 1024, gaplessPlayback: true),
+      ],
+      if (!_cbzRunning && _cbzResults.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('Export', style: Theme.of(context).textTheme.labelLarge),
+            ChoiceChip(
+              label: const Text('PNG'),
+              selected: _cbzFormat == CbzExportFormat.png,
+              onSelected: _busy
+                  ? null
+                  : (_) =>
+                      setState(() => _cbzFormat = CbzExportFormat.png),
+            ),
+            ChoiceChip(
+              label: const Text('WebP'),
+              selected: _cbzFormat == CbzExportFormat.webp,
+              onSelected: _busy
+                  ? null
+                  : (_) =>
+                      setState(() => _cbzFormat = CbzExportFormat.webp),
+            ),
+            ChoiceChip(
+              label: const Text('HTML reader'),
+              selected: _cbzFormat == CbzExportFormat.html,
+              onSelected: _busy
+                  ? null
+                  : (_) =>
+                      setState(() => _cbzFormat = CbzExportFormat.html),
+            ),
+            FilledButton.tonalIcon(
+              onPressed: _busy ? null : _exportCbz,
+              icon: const Icon(Icons.ios_share, size: 18),
+              label: const Text('Export & Share'),
+            ),
+          ],
+        ),
+      ],
       if (_inferring) ...[
         const SizedBox(height: 8),
         LinearProgressIndicator(value: _inferPct),

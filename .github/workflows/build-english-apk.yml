@@ -38,19 +38,41 @@ jobs:
         with:
           channel: stable
 
+      # Failure steps echo ::error:: annotations: runner logs are not
+      # reachable from every client, annotations always are (DIAG pattern).
       - name: Validate cross-platform contracts
-        run: python3 tool/contracts/check_contracts.py
+        run: |
+          set -o pipefail
+          python3 tool/contracts/check_contracts.py 2>&1 | tee _contracts.log || rc=$?
+          if [ "${rc:-0}" != "0" ]; then
+            echo "::error::Contract check failed (exit $rc):"
+            tail -40 _contracts.log | sed 's/^/::error::contract: /'
+            exit "$rc"
+          fi
 
       - name: Install Flutter dependencies
         working-directory: mobile
-        run: flutter pub get
+        run: |
+          set -o pipefail
+          flutter pub get 2>&1 | tee _pubget.log || rc=$?
+          if [ "${rc:-0}" != "0" ]; then
+            echo "::error::flutter pub get failed (exit $rc) — resolution errors:"
+            grep -iE "error|failed|because|version solving" _pubget.log | head -30 | sed 's/^/::error::pubget: /'
+            exit "$rc"
+          fi
 
       - name: Build English arm64-v8a APK
         # != 'all-abis' so push-triggered runs (empty inputs) default to arm64-v8a
         if: ${{ inputs.abi != 'all-abis' }}
         working-directory: mobile
         run: |
-          flutter build apk --release --target-platform android-arm64
+          set -o pipefail
+          flutter build apk --release --target-platform android-arm64 2>&1 | tee _build.log || rc=$?
+          if [ "${rc:-0}" != "0" ]; then
+            echo "::error::flutter build failed (exit $rc) — compiler errors:"
+            grep -E "Error:|error:|Exception|FAILED|Because " _build.log | head -40 | sed 's/^/::error::build: /'
+            exit "$rc"
+          fi
           cp build/app/outputs/flutter-apk/app-release.apk \
              build/app/outputs/flutter-apk/MangaColorizer-v0.7.0-en-android-arm64-v8a.apk
 
@@ -58,7 +80,13 @@ jobs:
         if: ${{ inputs.abi == 'all-abis' }}
         working-directory: mobile
         run: |
-          flutter build apk --release --split-per-abi
+          set -o pipefail
+          flutter build apk --release --split-per-abi 2>&1 | tee _build.log || rc=$?
+          if [ "${rc:-0}" != "0" ]; then
+            echo "::error::flutter build failed (exit $rc) — compiler errors:"
+            grep -E "Error:|error:|Exception|FAILED|Because " _build.log | head -40 | sed 's/^/::error::build: /'
+            exit "$rc"
+          fi
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
              build/app/outputs/flutter-apk/MangaColorizer-v0.7.0-en-android-arm64-v8a.apk
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk \

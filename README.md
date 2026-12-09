@@ -25,6 +25,14 @@ This repository contains the **complete English-localized source tree** of [Mang
 
 The English translation is provided as the patch `manga-colorizer-v0.7.0-english-mobile.patch` (already applied in this tree) sourced from the project's Drive handoff folder.
 
+## CBZ batch colorize & export (added in this tree)
+
+The **Auto** tab can import a whole comic archive and export the colorized pages:
+
+- **Load CBZ** — picks a `.cbz` / `.zip`; pages are read with a random-access ZIP reader (the archive is never loaded into memory) and kept in **natural page order** (`page_2` before `page_10`).
+- **Colorize CBZ** — runs every page through the same pipeline as single-image mode, with per-page progress and cancel; a broken page is skipped without aborting the batch.
+- **Export & Share** — pick **PNG**, **WebP** (lossy, roughly half the size), or a self-contained **HTML reader** (single file with `Page i / N` captions in archive order), then share via the system share sheet. Batch results stay in a temp folder instead of the in-app gallery.
+
 ## Local build alternative
 
 Requires Flutter stable, Java 17, Android SDK (`android-36`, `build-tools;36.0.0`, `ndk;28.2.13676358`, `cmake;3.22.1`):
